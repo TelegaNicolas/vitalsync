@@ -1,0 +1,68 @@
+---
+# Deployment : gère le cycle de vie des pods backend.
+# Il garantit que le nombre de réplicas souhaité est toujours en cours
+# d'exécution et orchestre les mises à jour sans interruption (rolling update).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vitalsync-backend
+  labels:
+    app: vitalsync
+    component: backend
+spec:
+  # 2 réplicas : assure la haute disponibilité (HA).
+  # 1 réplica = single point of failure.
+  # 3+ = surcoût pour un projet de cette taille.
+  # 2 permet une mise à jour rolling sans downtime.
+  replicas: 2
+  selector:
+    matchLabels:
+      app: vitalsync
+      component: backend
+  template:
+    metadata:
+      labels:
+        app: vitalsync
+        component: backend
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/vitalsync/vitalsync-backend:latest
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PORT
+              value: "3000"
+            # Injection du secret Kubernetes comme variable d'environnement.
+            # La valeur est lue depuis le Secret "vitalsync-db-secret" (cf. secret.yaml)
+            # et n'apparaît jamais en clair dans le manifest.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vitalsync-db-secret
+                  key: postgres-password
+          # Liveness probe : Kubernetes vérifie /health toutes les 10s.
+          # Si la sonde échoue 3 fois consécutives, le pod est tué et recréé.
+          # Cela permet le self-healing automatique en cas de blocage applicatif.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "100m"
+            limits:
+              memory: "128Mi"
+              cpu: "250m"

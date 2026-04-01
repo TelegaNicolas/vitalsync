@@ -1,0 +1,151 @@
+name: VitalSync CI/CD Pipeline
+
+# ── Déclencheurs ────────────────────────────────────────────────────────────
+# - push sur develop : intégration continue à chaque commit de dev
+# - pull_request vers main : validation avant merge en production
+on:
+  push:
+    branches:
+      - develop
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  # ══════════════════════════════════════════════════════════════════════════
+  # ÉTAPE 1 : Lint & Tests
+  # But : vérifier la qualité du code et l'exécution des tests unitaires
+  # avant toute construction d'image Docker
+  # ══════════════════════════════════════════════════════════════════════════
+  lint-and-test:
+    name: Lint & Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Run ESLint
+        working-directory: backend
+        run: npm run lint
+
+      - name: Run Jest tests
+        working-directory: backend
+        run: npm test
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # ÉTAPE 2 : Build Docker & Push vers GHCR
+  # But : construire les images Docker et les pousser vers GitHub Container
+  # Registry (GHCR) avec le SHA du commit comme tag.
+  # Pourquoi le SHA ? "latest" est mutable et ne permet pas de rollback sûr.
+  # Le SHA est unique, immutable et traçable jusqu'au commit exact.
+  # ══════════════════════════════════════════════════════════════════════════
+  build-and-push:
+    name: Build & Push Docker images
+    runs-on: ubuntu-latest
+    needs: lint-and-test  # Ne s'exécute que si les tests passent
+
+    permissions:
+      contents: read
+      packages: write  # Nécessaire pour pousser sur GHCR
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          # GITHUB_TOKEN est un secret automatique fourni par GitHub Actions
+          # Il n'a pas besoin d'être configuré manuellement
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build & Push backend image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/vitalsync-backend:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/vitalsync-backend:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & Push frontend image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/vitalsync-frontend:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/vitalsync-frontend:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # ÉTAPE 3 : Déploiement staging & Health Check
+  # But : déployer les images construites sur un environnement de staging
+  # (simulé ici via docker-compose) et vérifier que le backend répond
+  # correctement. La pipeline échoue si le health check ne répond pas.
+  # ══════════════════════════════════════════════════════════════════════════
+  deploy-staging:
+    name: Deploy to Staging & Health Check
+    runs-on: ubuntu-latest
+    needs: build-and-push
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Create .env file for staging
+        run: |
+          cat > .env << EOF
+          POSTGRES_DB=vitalsync_staging
+          POSTGRES_USER=vitalsync_user
+          POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
+          NODE_ENV=staging
+          EOF
+
+      - name: Deploy with Docker Compose
+        run: |
+          docker compose up -d --build
+          echo "Attente du démarrage des services (15s)..."
+          sleep 15
+
+      - name: Health check backend
+        # Tente 5 fois avec 5 secondes d'intervalle
+        # La pipeline échoue si aucune tentative ne réussit
+        run: |
+          for i in {1..5}; do
+            echo "Health check tentative $i/5..."
+            RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/health)
+            if [ "$RESPONSE" = "200" ]; then
+              echo "✅ Health check réussi (HTTP 200)"
+              exit 0
+            fi
+            echo "❌ HTTP $RESPONSE - nouvelle tentative dans 5s"
+            sleep 5
+          done
+          echo "💥 Health check échoué après 5 tentatives"
+          docker compose logs backend
+          exit 1
+
+      - name: Cleanup staging
+        if: always()
+        run: docker compose down -v

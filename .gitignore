@@ -1,0 +1,39 @@
+# ── Node.js ─────────────────────────────────────────────────────────────────
+# Les dépendances ne doivent pas être versionnées : elles sont installées
+# via npm install / npm ci à partir de package.json
+node_modules/
+
+# Logs npm générés lors des installations ou erreurs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Répertoire de couverture de tests (généré automatiquement)
+coverage/
+
+# ── Variables d'environnement ────────────────────────────────────────────────
+# Contient des secrets (mots de passe, tokens) : ne JAMAIS versionner
+.env
+.env.local
+.env.*.local
+
+# ── Docker ───────────────────────────────────────────────────────────────────
+# Fichiers de données des volumes Docker montés localement
+.docker/
+
+# ── Systèmes d'exploitation ──────────────────────────────────────────────────
+# Fichiers cachés macOS
+.DS_Store
+# Fichiers temporaires Windows
+Thumbs.db
+
+# ── IDE / Éditeurs ───────────────────────────────────────────────────────────
+# VSCode : les paramètres personnels ne concernent pas le projet
+.vscode/
+# JetBrains (WebStorm, IntelliJ...)
+.idea/
+
+# ── Build / Distribution ────────────────────────────────────────────────────
+# Répertoires de build front-end (si React est ajouté plus tard)
+dist/
+build/

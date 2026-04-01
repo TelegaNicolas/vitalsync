@@ -1,0 +1,26 @@
+# Les dépendances sont installées dans le conteneur via npm ci
+# Ne jamais copier node_modules local (versions OS différentes)
+node_modules
+
+# Fichiers de test : inutiles en production (déjà exécutés dans le stage builder)
+test/
+*.test.js
+
+# Fichiers Docker eux-mêmes : inutile de les inclure dans l'image
+Dockerfile
+.dockerignore
+
+# Variables d'environnement locales : ne JAMAIS embarquer des secrets dans l'image
+.env
+.env.*
+
+# Fichiers Git : pas nécessaires dans l'image finale
+.git
+.gitignore
+
+# Logs : fichiers temporaires locaux
+*.log
+npm-debug.log*
+
+# Couverture de tests
+coverage/

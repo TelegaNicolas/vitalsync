@@ -1,0 +1,70 @@
+version: "3.9"
+
+services:
+  # ── Base de données PostgreSQL ──────────────────────────────────────────────
+  database:
+    image: postgres:16-alpine
+    container_name: vitalsync-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      # Volume persistant : sans lui, toutes les données sont perdues
+      # à chaque docker-compose down (le conteneur est éphémère)
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - vitalsync-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend Node.js ─────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vitalsync-backend
+    environment:
+      NODE_ENV: ${NODE_ENV}
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@database:5432/${POSTGRES_DB}
+    ports:
+      - "3000:3000"
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - vitalsync-net
+    restart: unless-stopped
+
+  # ── Frontend Nginx ───────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: vitalsync-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - vitalsync-net
+    restart: unless-stopped
+
+# ── Réseau personnalisé bridge ──────────────────────────────────────────────
+# Un réseau bridge dédié isole les conteneurs du reste du système Docker.
+# Les services se parlent par leur nom (ex: "backend", "database") via le DNS
+# interne Docker, sans exposer leurs ports sur l'hôte inutilement.
+# Le réseau bridge par défaut ne fournit pas cette résolution DNS automatique.
+networks:
+  vitalsync-net:
+    driver: bridge
+
+# ── Volumes persistants ──────────────────────────────────────────────────────
+volumes:
+  postgres_data:
+    # Sans ce volume, un "docker-compose down" efface irrémédiablement
+    # toutes les données PostgreSQL stockées dans le conteneur.

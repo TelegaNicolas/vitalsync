@@ -1,0 +1,23 @@
+---
+# Service ClusterIP : expose le backend en interne dans le cluster.
+# ClusterIP signifie que ce service n'est accessible que depuis l'intérieur
+# du cluster (pas depuis l'extérieur). Le frontend et d'autres services
+# peuvent appeler "vitalsync-backend" par ce nom DNS interne.
+# Un LoadBalancer ou NodePort exposerait inutilement le backend à l'extérieur.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vitalsync-backend
+  labels:
+    app: vitalsync
+    component: backend
+spec:
+  type: ClusterIP
+  selector:
+    app: vitalsync
+    component: backend
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      protocol: TCP

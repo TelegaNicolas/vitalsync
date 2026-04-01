@@ -1,0 +1,53 @@
+---
+# Service frontend (ClusterIP interne + Ingress externe)
+# Le frontend est d'abord exposé comme ClusterIP en interne...
+apiVersion: v1
+kind: Service
+metadata:
+  name: vitalsync-frontend
+  labels:
+    app: vitalsync
+    component: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: vitalsync
+    component: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+
+---
+# Ingress : point d'entrée HTTP/HTTPS unique pour l'extérieur.
+# Choix Ingress plutôt que NodePort/LoadBalancer :
+# - NodePort expose un port arbitraire (30000-32767), peu pratique en prod
+# - LoadBalancer crée un LB cloud par service = coûteux
+# - Ingress utilise un contrôleur unique (nginx-ingress) qui route le trafic
+#   vers les bons services selon l'URL/hostname, SSL offloading inclus.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vitalsync-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: vitalsync.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: vitalsync-frontend
+                port:
+                  number: 80
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: vitalsync-backend
+                port:
+                  number: 3000
